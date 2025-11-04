@@ -124,18 +124,18 @@ export const ComplexitySection = ({
     if (bigORegex.test(complexity)) {
       return complexity;
     }
-    
+
     // Concat Big O notation to the complexity
     return `O(${complexity})`;
   };
-  
+
   const formattedTimeComplexity = formatComplexity(timeComplexity);
   const formattedSpaceComplexity = formatComplexity(spaceComplexity);
-  
+
   return (
     <div className="space-y-2">
       <h2 className="text-[13px] font-medium text-white tracking-wide">
-        Complexity
+        5. Complexity Explanation
       </h2>
       {isLoading ? (
         <p className="text-xs bg-gradient-to-r from-gray-300 via-gray-100 to-gray-300 bg-clip-text text-transparent animate-pulse">
@@ -184,7 +184,9 @@ const Solutions: React.FC<SolutionsProps> = ({
   const [problemStatementData, setProblemStatementData] =
     useState<ProblemStatementData | null>(null)
   const [solutionData, setSolutionData] = useState<string | null>(null)
-  const [thoughtsData, setThoughtsData] = useState<string[] | null>(null)
+  const [thoughtsData, setThoughtsData] = useState<string | null>(null)
+  const [algorithmExplanationData, setAlgorithmExplanationData] = useState<string | null>(null)
+  const [pseudoCodeData, setPseudoCodeData] = useState<string | null>(null)
   const [timeComplexityData, setTimeComplexityData] = useState<string | null>(
     null
   )
@@ -297,6 +299,8 @@ const Solutions: React.FC<SolutionsProps> = ({
         // Every time processing starts, reset relevant states
         setSolutionData(null)
         setThoughtsData(null)
+        setAlgorithmExplanationData(null)
+        setPseudoCodeData(null)
         setTimeComplexityData(null)
         setSpaceComplexityData(null)
       }),
@@ -309,7 +313,9 @@ const Solutions: React.FC<SolutionsProps> = ({
         // Reset solutions in the cache (even though this shouldn't ever happen) and complexities to previous states
         const solution = queryClient.getQueryData(["solution"]) as {
           code: string
-          thoughts: string[]
+          thoughts: string
+          algorithmExplanation: string
+          pseudoCode: string
           time_complexity: string
           space_complexity: string
         } | null
@@ -318,6 +324,8 @@ const Solutions: React.FC<SolutionsProps> = ({
         }
         setSolutionData(solution?.code || null)
         setThoughtsData(solution?.thoughts || null)
+        setAlgorithmExplanationData(solution?.algorithmExplanation || null)
+        setPseudoCodeData(solution?.pseudoCode || null)
         setTimeComplexityData(solution?.time_complexity || null)
         setSpaceComplexityData(solution?.space_complexity || null)
         console.error("Processing error:", error)
@@ -332,6 +340,8 @@ const Solutions: React.FC<SolutionsProps> = ({
         const solutionData = {
           code: data.code,
           thoughts: data.thoughts,
+          algorithmExplanation: data.algorithmExplanation,
+          pseudoCode: data.pseudoCode,
           time_complexity: data.time_complexity,
           space_complexity: data.space_complexity
         }
@@ -339,6 +349,8 @@ const Solutions: React.FC<SolutionsProps> = ({
         queryClient.setQueryData(["solution"], solutionData)
         setSolutionData(solutionData.code || null)
         setThoughtsData(solutionData.thoughts || null)
+        setAlgorithmExplanationData(solutionData.algorithmExplanation || null)
+        setPseudoCodeData(solutionData.pseudoCode || null)
         setTimeComplexityData(solutionData.time_complexity || null)
         setSpaceComplexityData(solutionData.space_complexity || null)
 
@@ -414,13 +426,17 @@ const Solutions: React.FC<SolutionsProps> = ({
       if (event?.query.queryKey[0] === "solution") {
         const solution = queryClient.getQueryData(["solution"]) as {
           code: string
-          thoughts: string[]
+          thoughts: string
+          algorithmExplanation: string
+          pseudoCode: string
           time_complexity: string
           space_complexity: string
         } | null
 
         setSolutionData(solution?.code ?? null)
         setThoughtsData(solution?.thoughts ?? null)
+        setAlgorithmExplanationData(solution?.algorithmExplanation ?? null)
+        setPseudoCodeData(solution?.pseudoCode ?? null)
         setTimeComplexityData(solution?.time_complexity ?? null)
         setSpaceComplexityData(solution?.space_complexity ?? null)
       }
@@ -523,35 +539,55 @@ const Solutions: React.FC<SolutionsProps> = ({
 
                 {solutionData && (
                   <>
+                    {/* 1. Thoughts Section */}
                     <ContentSection
-                      title={`My Thoughts (${COMMAND_KEY} + Arrow keys to scroll)`}
-                      content={
-                        thoughtsData && (
-                          <div className="space-y-3">
-                            <div className="space-y-1">
-                              {thoughtsData.map((thought, index) => (
-                                <div
-                                  key={index}
-                                  className="flex items-start gap-2"
-                                >
-                                  <div className="w-1 h-1 rounded-full bg-blue-400/80 mt-2 shrink-0" />
-                                  <div>{thought}</div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )
-                      }
+                      title="1. Thoughts"
+                      content={thoughtsData}
                       isLoading={!thoughtsData}
                     />
 
+                    {/* 2. Algorithm Explanation Section */}
+                    <ContentSection
+                      title="2. Algorithm Explanation"
+                      content={algorithmExplanationData}
+                      isLoading={!algorithmExplanationData}
+                    />
+
+                    {/* 3. Pseudo Code Section */}
+                    {pseudoCodeData && (
+                      <div className="space-y-2">
+                        <h2 className="text-[13px] font-medium text-white tracking-wide">
+                          3. Pseudo Code
+                        </h2>
+                        <div className="w-full">
+                          <SyntaxHighlighter
+                            language="text"
+                            style={dracula}
+                            customStyle={{
+                              maxWidth: "100%",
+                              margin: 0,
+                              padding: "1rem",
+                              whiteSpace: "pre-wrap",
+                              wordBreak: "break-all",
+                              backgroundColor: "rgba(22, 27, 34, 0.5)"
+                            }}
+                            wrapLongLines={true}
+                          >
+                            {pseudoCodeData}
+                          </SyntaxHighlighter>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 4. Code Section with Comments */}
                     <SolutionSection
-                      title="Solution"
+                      title={`4. Code (${COMMAND_KEY} + Arrow keys to scroll)`}
                       content={solutionData}
                       isLoading={!solutionData}
                       currentLanguage={currentLanguage}
                     />
 
+                    {/* 5. Complexity Explanation Section */}
                     <ComplexitySection
                       timeComplexity={timeComplexityData}
                       spaceComplexity={spaceComplexityData}

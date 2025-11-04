@@ -1,4 +1,4 @@
-import { app, BrowserWindow, screen, shell, ipcMain } from "electron"
+import { app, BrowserWindow, screen, shell } from "electron"
 import path from "path"
 import fs from "fs"
 import { initializeIpcHandlers } from "./ipcHandlers"
@@ -19,6 +19,7 @@ const state = {
   isWindowVisible: false,
   windowPosition: null as { x: number; y: number } | null,
   windowSize: null as { width: number; height: number } | null,
+  savedOpacityBeforeHide: null as number | null, // Track opacity before hiding for stealth mode
   screenWidth: 0,
   screenHeight: 0,
   step: 0,
@@ -178,7 +179,7 @@ const gotTheLock = app.requestSingleInstanceLock()
 if (!gotTheLock) {
   app.quit()
 } else {
-  app.on("second-instance", (event, commandLine) => {
+  app.on("second-instance", () => {
     // Someone tried to run a second instance, we should focus our window.
     if (state.mainWindow) {
       if (state.mainWindow.isMinimized()) state.mainWindow.restore()
@@ -246,7 +247,7 @@ async function createWindow(): Promise<void> {
   })
   state.mainWindow.webContents.on(
     "did-fail-load",
-    async (event, errorCode, errorDescription) => {
+    async (_event, errorCode, errorDescription) => {
       console.error("Window failed to load:", errorCode, errorDescription)
       if (isDev) {
         // In development, retry loading after a short delay
@@ -393,6 +394,11 @@ function hideMainWindow(): void {
     const bounds = state.mainWindow.getBounds();
     state.windowPosition = { x: bounds.x, y: bounds.y };
     state.windowSize = { width: bounds.width, height: bounds.height };
+
+    // Save current opacity before hiding to preserve stealth mode
+    state.savedOpacityBeforeHide = state.mainWindow.getOpacity();
+    console.log(`Saving current opacity before hide: ${state.savedOpacityBeforeHide}`);
+
     state.mainWindow.setIgnoreMouseEvents(true, { forward: true });
     state.mainWindow.setOpacity(0);
     state.isWindowVisible = false;
@@ -414,17 +420,36 @@ function showMainWindow(): void {
       visibleOnFullScreen: true
     });
     state.mainWindow.setContentProtection(true);
+
+    // Use saved opacity from before hiding to preserve stealth mode
+    // Only fall back to config if no saved opacity exists (first launch)
+    const opacityToRestore = state.savedOpacityBeforeHide ?? configHelper.getOpacity();
+    console.log(`Restoring window with opacity: ${opacityToRestore} (from ${state.savedOpacityBeforeHide !== null ? 'saved state' : 'config'})`);
+
     state.mainWindow.setOpacity(0); // Set opacity to 0 before showing
     state.mainWindow.showInactive(); // Use showInactive instead of show+focus
-    state.mainWindow.setOpacity(1); // Then set opacity to 1 after showing
+    state.mainWindow.setOpacity(opacityToRestore); // Restore preserved opacity
     state.isWindowVisible = true;
-    console.log('Window shown with showInactive(), opacity set to 1');
+    console.log(`Window shown with showInactive(), opacity set to ${opacityToRestore}`);
   }
 }
 
 function toggleMainWindow(): void {
   console.log(`Toggling window. Current state: ${state.isWindowVisible ? 'visible' : 'hidden'}`);
-  if (state.isWindowVisible) {
+
+  // Defensive check: ensure window exists before toggling
+  if (!state.mainWindow || state.mainWindow.isDestroyed()) {
+    console.warn('Cannot toggle window - window does not exist or is destroyed');
+    return;
+  }
+
+  // Get the actual current opacity to determine real visibility state
+  const currentOpacity = state.mainWindow.getOpacity();
+  console.log(`Current window opacity: ${currentOpacity}`);
+
+  // Use both the tracked state and actual opacity to determine action
+  // This handles cases where state might be out of sync
+  if (state.isWindowVisible && currentOpacity > 0) {
     hideMainWindow();
   } else {
     showMainWindow();
@@ -510,18 +535,30 @@ async function initializeApp() {
     const sessionPath = path.join(appDataPath, 'session')
     const tempPath = path.join(appDataPath, 'temp')
     const cachePath = path.join(appDataPath, 'cache')
-    
-    // Create directories if they don't exist
+
+    // Create directories if they don't exist with better error handling
     for (const dir of [appDataPath, sessionPath, tempPath, cachePath]) {
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true })
+      try {
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true })
+          console.log(`Created directory: ${dir}`)
+        }
+      } catch (err) {
+        console.error(`Failed to create directory ${dir}:`, err)
+        // Continue with other directories even if one fails
       }
     }
-    
-    app.setPath('userData', appDataPath)
-    app.setPath('sessionData', sessionPath)      
-    app.setPath('temp', tempPath)
-    app.setPath('cache', cachePath)
+
+    // Set paths after ensuring directories exist
+    try {
+      app.setPath('userData', appDataPath)
+      app.setPath('sessionData', sessionPath)
+      app.setPath('temp', tempPath)
+      app.setPath('cache', cachePath)
+      console.log('Application paths configured successfully')
+    } catch (err) {
+      console.error('Failed to set application paths:', err)
+    }
       
     loadEnvVariables()
     
@@ -576,13 +613,13 @@ async function initializeApp() {
 }
 
 // Auth callback handling removed - no longer needed
-app.on("open-url", (event, url) => {
+app.on("open-url", (_event, url) => {
   console.log("open-url event received:", url)
-  event.preventDefault()
+  _event.preventDefault()
 })
 
 // Handle second instance (removed auth callback handling)
-app.on("second-instance", (event, commandLine) => {
+app.on("second-instance", (_event, commandLine) => {
   console.log("second-instance event received:", commandLine)
   
   // Focus or create the main window

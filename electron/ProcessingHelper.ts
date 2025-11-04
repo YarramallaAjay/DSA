@@ -1,13 +1,11 @@
-// ProcessingHelper.ts
-import fs from "node:fs"
-import path from "node:path"
-import { ScreenshotHelper } from "./ScreenshotHelper"
-import { IProcessingHelperDeps } from "./main"
+import Anthropic from '@anthropic-ai/sdk'
 import * as axios from "axios"
-import { app, BrowserWindow, dialog } from "electron"
+import { BrowserWindow } from "electron"
+import fs from "node:fs"
 import { OpenAI } from "openai"
 import { configHelper } from "./ConfigHelper"
-import Anthropic from '@anthropic-ai/sdk';
+import { ScreenshotHelper } from "./ScreenshotHelper"
+import { IProcessingHelperDeps } from "./main"
 
 // Interface for Gemini API requests
 interface GeminiMessage {
@@ -545,8 +543,7 @@ export class ProcessingHelper {
 
           // Make API request to Gemini
           const response = await axios.default.post(
-            `https://generativelanguage.googleapis.com/v1beta/models/${config.extractionModel || "gemini-2.0-flash"}:generateContent?key=${this.geminiApiKey}`,
-            {
+`https://generativelanguage.googleapis.com/v1beta/models/${config.extractionModel || "gemini-2.5-flash"}:generateContent?key=${this.geminiApiKey}`,            {
               contents: geminiMessages,
               generationConfig: {
                 temperature: 0.2,
@@ -604,8 +601,7 @@ export class ProcessingHelper {
           ];
 
           const response = await this.anthropicClient.messages.create({
-            model: config.extractionModel || "claude-3-7-sonnet-20250219",
-            max_tokens: 4000,
+            model: config.extractionModel || "claude-sonnet-4-20250514",            max_tokens: 4000,
             messages: messages,
             temperature: 0.2
           });
@@ -735,7 +731,7 @@ export class ProcessingHelper {
 
       // Create prompt for solution generation
       const promptText = `
-Generate a detailed solution for the following coding problem:
+Generate a comprehensive solution for the following coding problem:
 
 PROBLEM STATEMENT:
 ${problemInfo.problem_statement}
@@ -751,15 +747,47 @@ ${problemInfo.example_output || "No example output provided."}
 
 LANGUAGE: ${language}
 
-I need the response in the following format:
-1. Code: A clean, optimized implementation in ${language}
-2. Your Thoughts: A list of key insights and reasoning behind your approach
-3. Time complexity: O(X) with a detailed explanation (at least 2 sentences)
-4. Space complexity: O(X) with a detailed explanation (at least 2 sentences)
+Please provide your response in the following structured format:
 
-For complexity explanations, please be thorough. For example: "Time complexity: O(n) because we iterate through the array only once. This is optimal as we need to examine each element at least once to find the solution." or "Space complexity: O(n) because in the worst case, we store all elements in the hashmap. The additional space scales linearly with the input size."
+## 1. THOUGHTS
+Write 2-4 sentences about your initial thoughts on the problem. Consider:
+- What is the core challenge?
+- What patterns or techniques come to mind?
+- What are the potential approaches?
 
-Your solution should be efficient, well-commented, and handle edge cases.
+## 2. ALGORITHM EXPLANATION
+Provide a detailed explanation of your chosen algorithm in plain English. Explain:
+- Why you chose this approach
+- How it solves the problem step by step
+- What makes it efficient
+- How it handles edge cases
+
+## 3. PSEUDO CODE
+Write clear pseudo code that outlines the solution logic without language-specific syntax. Use indentation and clear steps.
+
+## 4. CODE
+Provide a clean, optimized, and WELL-COMMENTED implementation in ${language}.
+IMPORTANT: Add inline comments throughout the code explaining:
+- What each major section does
+- Why certain decisions were made
+- Edge cases being handled
+- Key logic points
+
+## 5. COMPLEXITY EXPLANATION
+
+### Time Complexity: O(X)
+Provide a detailed explanation (at least 3-4 sentences) covering:
+- What operations contribute to the time complexity
+- How the complexity scales with input size
+- Whether this is optimal and why
+
+### Space Complexity: O(X)
+Provide a detailed explanation (at least 3-4 sentences) covering:
+- What data structures contribute to space usage
+- How memory usage scales with input size
+- Any trade-offs between time and space
+
+Your solution should be efficient, production-ready, and demonstrate best practices for ${language}.
 `;
 
       let responseContent;
@@ -809,8 +837,7 @@ Your solution should be efficient, well-commented, and handle edge cases.
 
           // Make API request to Gemini
           const response = await axios.default.post(
-            `https://generativelanguage.googleapis.com/v1beta/models/${config.solutionModel || "gemini-2.0-flash"}:generateContent?key=${this.geminiApiKey}`,
-            {
+`https://generativelanguage.googleapis.com/v1beta/models/${config.solutionModel || "gemini-2.5-flash"}:generateContent?key=${this.geminiApiKey}`,            {
               contents: geminiMessages,
               generationConfig: {
                 temperature: 0.2,
@@ -858,8 +885,7 @@ Your solution should be efficient, well-commented, and handle edge cases.
 
           // Send to Anthropic API
           const response = await this.anthropicClient.messages.create({
-            model: config.solutionModel || "claude-3-7-sonnet-20250219",
-            max_tokens: 4000,
+            model: config.solutionModel || "claude-sonnet-4-20250514",            max_tokens: 4000,
             messages: messages,
             temperature: 0.2
           });
@@ -888,72 +914,82 @@ Your solution should be efficient, well-commented, and handle edge cases.
         }
       }
       
-      // Extract parts from the response
-      const codeMatch = responseContent.match(/```(?:\w+)?\s*([\s\S]*?)```/);
-      const code = codeMatch ? codeMatch[1].trim() : responseContent;
-      
-      // Extract thoughts, looking for bullet points or numbered lists
-      const thoughtsRegex = /(?:Thoughts:|Key Insights:|Reasoning:|Approach:)([\s\S]*?)(?:Time complexity:|$)/i;
+      // Extract all sections from the structured response
+
+      // 1. Extract THOUGHTS section
+      const thoughtsRegex = /##\s*1\.\s*THOUGHTS\s*([\s\S]*?)(?=##\s*2\.|$)/i;
       const thoughtsMatch = responseContent.match(thoughtsRegex);
-      let thoughts: string[] = [];
-      
-      if (thoughtsMatch && thoughtsMatch[1]) {
-        // Extract bullet points or numbered items
-        const bulletPoints = thoughtsMatch[1].match(/(?:^|\n)\s*(?:[-*•]|\d+\.)\s*(.*)/g);
-        if (bulletPoints) {
-          thoughts = bulletPoints.map(point => 
-            point.replace(/^\s*(?:[-*•]|\d+\.)\s*/, '').trim()
-          ).filter(Boolean);
-        } else {
-          // If no bullet points found, split by newlines and filter empty lines
-          thoughts = thoughtsMatch[1].split('\n')
-            .map((line) => line.trim())
-            .filter(Boolean);
-        }
+      let thoughts: string = thoughtsMatch && thoughtsMatch[1] ? thoughtsMatch[1].trim() : "";
+
+      // 2. Extract ALGORITHM EXPLANATION section
+      const algorithmRegex = /##\s*2\.\s*ALGORITHM EXPLANATION\s*([\s\S]*?)(?=##\s*3\.|$)/i;
+      const algorithmMatch = responseContent.match(algorithmRegex);
+      let algorithmExplanation: string = algorithmMatch && algorithmMatch[1] ? algorithmMatch[1].trim() : "";
+
+      // 3. Extract PSEUDO CODE section
+      const pseudoCodeRegex = /##\s*3\.\s*PSEUDO CODE\s*([\s\S]*?)(?=##\s*4\.|$)/i;
+      const pseudoCodeMatch = responseContent.match(pseudoCodeRegex);
+      let pseudoCode: string = "";
+      if (pseudoCodeMatch && pseudoCodeMatch[1]) {
+        const pseudoCodeContent = pseudoCodeMatch[1].trim();
+        // Check if pseudo code is in a code block
+        const codeBlockMatch = pseudoCodeContent.match(/```(?:\w+)?\s*([\s\S]*?)```/);
+        pseudoCode = codeBlockMatch ? codeBlockMatch[1].trim() : pseudoCodeContent;
       }
-      
-      // Extract complexity information
-      const timeComplexityPattern = /Time complexity:?\s*([^\n]+(?:\n[^\n]+)*?)(?=\n\s*(?:Space complexity|$))/i;
-      const spaceComplexityPattern = /Space complexity:?\s*([^\n]+(?:\n[^\n]+)*?)(?=\n\s*(?:[A-Z]|$))/i;
-      
+
+      // 4. Extract CODE section (the actual implementation)
+      const codeRegex = /##\s*4\.\s*CODE\s*([\s\S]*?)(?=##\s*5\.|$)/i;
+      const codeMatch = responseContent.match(codeRegex);
+      let code: string = "";
+      if (codeMatch && codeMatch[1]) {
+        const codeContent = codeMatch[1].trim();
+        // Extract code from code block
+        const codeBlockMatch = codeContent.match(/```(?:\w+)?\s*([\s\S]*?)```/);
+        code = codeBlockMatch ? codeBlockMatch[1].trim() : codeContent;
+      } else {
+        // Fallback: try to extract any code block
+        const fallbackCodeMatch = responseContent.match(/```(?:\w+)?\s*([\s\S]*?)```/);
+        code = fallbackCodeMatch ? fallbackCodeMatch[1].trim() : responseContent;
+      }
+
+      // 5. Extract COMPLEXITY EXPLANATION section
+      const complexityRegex = /##\s*5\.\s*COMPLEXITY EXPLANATION\s*([\s\S]*?)$/i;
+      const complexityMatch = responseContent.match(complexityRegex);
+      let complexityExplanation: string = complexityMatch && complexityMatch[1] ? complexityMatch[1].trim() : "";
+
+      // Extract Time and Space complexity from the complexity explanation section
+      const timeComplexityPattern = /###\s*Time Complexity:?\s*O\([^)]+\)\s*([\s\S]*?)(?=###\s*Space Complexity|$)/i;
+      const spaceComplexityPattern = /###\s*Space Complexity:?\s*O\([^)]+\)\s*([\s\S]*?)$/i;
+
       let timeComplexity = "O(n) - Linear time complexity because we only iterate through the array once. Each element is processed exactly one time, and the hashmap lookups are O(1) operations.";
       let spaceComplexity = "O(n) - Linear space complexity because we store elements in the hashmap. In the worst case, we might need to store all elements before finding the solution pair.";
-      
-      const timeMatch = responseContent.match(timeComplexityPattern);
-      if (timeMatch && timeMatch[1]) {
-        timeComplexity = timeMatch[1].trim();
-        if (!timeComplexity.match(/O\([^)]+\)/i)) {
-          timeComplexity = `O(n) - ${timeComplexity}`;
-        } else if (!timeComplexity.includes('-') && !timeComplexity.includes('because')) {
-          const notationMatch = timeComplexity.match(/O\([^)]+\)/i);
-          if (notationMatch) {
-            const notation = notationMatch[0];
-            const rest = timeComplexity.replace(notation, '').trim();
-            timeComplexity = `${notation} - ${rest}`;
-          }
+
+      const timeMatch = complexityExplanation.match(timeComplexityPattern);
+      if (timeMatch) {
+        // Extract the Big O notation and explanation
+        const fullTimeMatch = complexityExplanation.match(/###\s*Time Complexity:?\s*(O\([^)]+\))\s*([\s\S]*?)(?=###\s*Space Complexity|$)/i);
+        if (fullTimeMatch && fullTimeMatch[1] && fullTimeMatch[2]) {
+          timeComplexity = `${fullTimeMatch[1].trim()} - ${fullTimeMatch[2].trim()}`;
         }
       }
-      
-      const spaceMatch = responseContent.match(spaceComplexityPattern);
-      if (spaceMatch && spaceMatch[1]) {
-        spaceComplexity = spaceMatch[1].trim();
-        if (!spaceComplexity.match(/O\([^)]+\)/i)) {
-          spaceComplexity = `O(n) - ${spaceComplexity}`;
-        } else if (!spaceComplexity.includes('-') && !spaceComplexity.includes('because')) {
-          const notationMatch = spaceComplexity.match(/O\([^)]+\)/i);
-          if (notationMatch) {
-            const notation = notationMatch[0];
-            const rest = spaceComplexity.replace(notation, '').trim();
-            spaceComplexity = `${notation} - ${rest}`;
-          }
+
+      const spaceMatch = complexityExplanation.match(spaceComplexityPattern);
+      if (spaceMatch) {
+        // Extract the Big O notation and explanation
+        const fullSpaceMatch = complexityExplanation.match(/###\s*Space Complexity:?\s*(O\([^)]+\))\s*([\s\S]*?)$/i);
+        if (fullSpaceMatch && fullSpaceMatch[1] && fullSpaceMatch[2]) {
+          spaceComplexity = `${fullSpaceMatch[1].trim()} - ${fullSpaceMatch[2].trim()}`;
         }
       }
 
       const formattedResponse = {
         code: code,
-        thoughts: thoughts.length > 0 ? thoughts : ["Solution approach based on efficiency and readability"],
+        thoughts: thoughts || "Solution approach based on efficiency and readability",
+        algorithmExplanation: algorithmExplanation || "Algorithm explanation not available",
+        pseudoCode: pseudoCode || "Pseudo code not available",
         time_complexity: timeComplexity,
-        space_complexity: spaceComplexity
+        space_complexity: spaceComplexity,
+        fullResponse: responseContent // Store the complete response for fallback
       };
 
       return { success: true, data: formattedResponse };
@@ -1130,8 +1166,7 @@ If you include code examples, use proper markdown code blocks with language spec
           }
 
           const response = await axios.default.post(
-            `https://generativelanguage.googleapis.com/v1beta/models/${config.debuggingModel || "gemini-2.0-flash"}:generateContent?key=${this.geminiApiKey}`,
-            {
+`https://generativelanguage.googleapis.com/v1beta/models/${config.debuggingModel || "gemini-2.5-flash"}:generateContent?key=${this.geminiApiKey}`,            {
               contents: geminiMessages,
               generationConfig: {
                 temperature: 0.2,
@@ -1216,7 +1251,7 @@ If you include code examples, use proper markdown code blocks with language spec
           }
 
           const response = await this.anthropicClient.messages.create({
-            model: config.debuggingModel || "claude-3-7-sonnet-20250219",
+            model: config.debuggingModel || "claude-sonnet-4-20250514",
             max_tokens: 4000,
             messages: messages,
             temperature: 0.2
