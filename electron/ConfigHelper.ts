@@ -7,7 +7,7 @@ import { OpenAI } from "openai"
 
 interface Config {
   apiKey: string;
-  apiProvider: "openai" | "gemini" | "anthropic";  // Added provider selection
+  apiProvider: "openai" | "gemini" | "anthropic" | "ollama";  // Added provider selection
   extractionModel: string;
   solutionModel: string;
   debuggingModel: string;
@@ -58,7 +58,7 @@ export class ConfigHelper extends EventEmitter {
   /**
    * Validate and sanitize model selection to ensure only allowed models are used
    */
-  private sanitizeModelSelection(model: string, provider: "openai" | "gemini" | "anthropic"): string {
+  private sanitizeModelSelection(model: string, provider: "openai" | "gemini" | "anthropic" | "ollama"): string {
     if (provider === "openai") {
       // Only allow gpt-4o and gpt-4o-mini for OpenAI
       const allowedModels = ['gpt-4o', 'gpt-4o-mini'];
@@ -83,6 +83,14 @@ export class ConfigHelper extends EventEmitter {
         return 'claude-3-7-sonnet-20250219';
       }
       return model;
+    } else if (provider === "ollama") {
+      // Allow Ollama models - common ones
+      const allowedModels = ['llama3.2', 'llama3.1', 'llama3', 'llama2', 'mistral', 'mixtral', 'codellama', 'phi3'];
+      if (!allowedModels.includes(model)) {
+        console.warn(`Invalid Ollama model specified: ${model}. Using default model: llama3.2`);
+        return 'llama3.2';
+      }
+      return model;
     }
     // Default fallback
     return model;
@@ -95,7 +103,7 @@ export class ConfigHelper extends EventEmitter {
         const config = JSON.parse(configData);
         
         // Ensure apiProvider is a valid value
-        if (config.apiProvider !== "openai" && config.apiProvider !== "gemini"  && config.apiProvider !== "anthropic") {
+        if (config.apiProvider !== "openai" && config.apiProvider !== "gemini"  && config.apiProvider !== "anthropic" && config.apiProvider !== "ollama") {
           config.apiProvider = "gemini"; // Default to Gemini if invalid
         }
         
@@ -178,6 +186,10 @@ export class ConfigHelper extends EventEmitter {
           updates.extractionModel = "claude-3-7-sonnet-20250219";
           updates.solutionModel = "claude-3-7-sonnet-20250219";
           updates.debuggingModel = "claude-3-7-sonnet-20250219";
+        } else if (updates.apiProvider === "ollama") {
+          updates.extractionModel = "llama3.2";
+          updates.solutionModel = "llama3.2";
+          updates.debuggingModel = "llama3.2";
         } else {
           updates.extractionModel = "gemini-2.0-flash";
           updates.solutionModel = "gemini-2.0-flash";
@@ -216,16 +228,26 @@ export class ConfigHelper extends EventEmitter {
 
   /**
    * Check if the API key is configured
+   * Note: Ollama doesn't require an API key
    */
   public hasApiKey(): boolean {
     const config = this.loadConfig();
+    // Ollama doesn't require an API key
+    if (config.apiProvider === "ollama") {
+      return true;
+    }
     return !!config.apiKey && config.apiKey.trim().length > 0;
   }
   
   /**
    * Validate the API key format
    */
-  public isValidApiKeyFormat(apiKey: string, provider?: "openai" | "gemini" | "anthropic" ): boolean {
+  public isValidApiKeyFormat(apiKey: string, provider?: "openai" | "gemini" | "anthropic" | "ollama"): boolean {
+    // Ollama doesn't require an API key
+    if (provider === "ollama") {
+      return true;
+    }
+
     // If provider is not specified, attempt to auto-detect
     if (!provider) {
       if (apiKey.trim().startsWith('sk-')) {
@@ -238,7 +260,7 @@ export class ConfigHelper extends EventEmitter {
         provider = "gemini";
       }
     }
-    
+
     if (provider === "openai") {
       // Basic format validation for OpenAI API keys
       return /^sk-[a-zA-Z0-9]{32,}$/.test(apiKey.trim());
@@ -249,7 +271,7 @@ export class ConfigHelper extends EventEmitter {
       // Basic format validation for Anthropic API keys
       return /^sk-ant-[a-zA-Z0-9]{32,}$/.test(apiKey.trim());
     }
-    
+
     return false;
   }
   
@@ -288,7 +310,12 @@ export class ConfigHelper extends EventEmitter {
   /**
    * Test API key with the selected provider
    */
-  public async testApiKey(apiKey: string, provider?: "openai" | "gemini" | "anthropic"): Promise<{valid: boolean, error?: string}> {
+  public async testApiKey(apiKey: string, provider?: "openai" | "gemini" | "anthropic" | "ollama"): Promise<{valid: boolean, error?: string}> {
+    // Ollama doesn't require an API key
+    if (provider === "ollama") {
+      return this.testOllamaConnection();
+    }
+
     // Auto-detect provider based on key format if not specified
     if (!provider) {
       if (apiKey.trim().startsWith('sk-')) {
@@ -304,7 +331,7 @@ export class ConfigHelper extends EventEmitter {
         console.log("Using Gemini API key format for testing (default)");
       }
     }
-    
+
     if (provider === "openai") {
       return this.testOpenAIKey(apiKey);
     } else if (provider === "gemini") {
@@ -312,7 +339,7 @@ export class ConfigHelper extends EventEmitter {
     } else if (provider === "anthropic") {
       return this.testAnthropicKey(apiKey);
     }
-    
+
     return { valid: false, error: "Unknown API provider" };
   }
   
@@ -386,11 +413,43 @@ export class ConfigHelper extends EventEmitter {
     } catch (error: any) {
       console.error('Anthropic API key test failed:', error);
       let errorMessage = 'Unknown error validating Anthropic API key';
-      
+
       if (error.message) {
         errorMessage = `Error: ${error.message}`;
       }
-      
+
+      return { valid: false, error: errorMessage };
+    }
+  }
+
+  /**
+   * Test Ollama connection
+   * Tests if Ollama is running and accessible on localhost:11434
+   */
+  private async testOllamaConnection(): Promise<{valid: boolean, error?: string}> {
+    try {
+      const axios = require('axios');
+      // Try to connect to Ollama's API endpoint
+      const response = await axios.default.get('http://localhost:11434/api/tags', {
+        timeout: 5000
+      });
+
+      if (response.status === 200) {
+        console.log('Ollama connection successful');
+        return { valid: true };
+      }
+
+      return { valid: false, error: 'Unable to connect to Ollama. Please ensure Ollama is running on port 11434.' };
+    } catch (error: any) {
+      console.error('Ollama connection test failed:', error);
+      let errorMessage = 'Unable to connect to Ollama on localhost:11434. Please ensure Ollama is running.';
+
+      if (error.code === 'ECONNREFUSED') {
+        errorMessage = 'Connection refused. Please start Ollama server on port 11434.';
+      } else if (error.message) {
+        errorMessage = `Error: ${error.message}`;
+      }
+
       return { valid: false, error: errorMessage };
     }
   }

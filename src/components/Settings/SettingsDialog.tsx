@@ -13,7 +13,7 @@ import { Button } from "../ui/button";
 import { Settings } from "lucide-react";
 import { useToast } from "../../contexts/toast";
 
-type APIProvider = "openai" | "gemini" | "anthropic";
+type APIProvider = "openai" | "gemini" | "anthropic" | "ollama";
 
 type AIModel = {
   id: string;
@@ -28,6 +28,7 @@ type ModelCategory = {
   openaiModels: AIModel[];
   geminiModels: AIModel[];
   anthropicModels: AIModel[];
+  ollamaModels: AIModel[];
 };
 
 // Define available models for each category
@@ -76,6 +77,23 @@ const modelCategories: ModelCategory[] = [
         name: "Claude 3 Opus",
         description: "Top-level intelligence, fluency, and understanding"
       }
+    ],
+    ollamaModels: [
+      {
+        id: "llama3.2",
+        name: "Llama 3.2",
+        description: "Latest Llama model with vision support"
+      },
+      {
+        id: "llama3.1",
+        name: "Llama 3.1",
+        description: "Previous generation with strong performance"
+      },
+      {
+        id: "llama3",
+        name: "Llama 3",
+        description: "Stable base model"
+      }
     ]
   },
   {
@@ -122,6 +140,23 @@ const modelCategories: ModelCategory[] = [
         name: "Claude 3 Opus",
         description: "Top-level intelligence, fluency, and understanding"
       }
+    ],
+    ollamaModels: [
+      {
+        id: "llama3.2",
+        name: "Llama 3.2",
+        description: "Latest Llama model with strong coding ability"
+      },
+      {
+        id: "llama3.1",
+        name: "Llama 3.1",
+        description: "Previous generation with good performance"
+      },
+      {
+        id: "codellama",
+        name: "Code Llama",
+        description: "Specialized for code generation"
+      }
     ]
   },
   {
@@ -167,6 +202,23 @@ const modelCategories: ModelCategory[] = [
         id: "claude-3-opus-20240229",
         name: "Claude 3 Opus",
         description: "Top-level intelligence, fluency, and understanding"
+      }
+    ],
+    ollamaModels: [
+      {
+        id: "llama3.2",
+        name: "Llama 3.2",
+        description: "Good at analyzing code and finding errors"
+      },
+      {
+        id: "llama3.1",
+        name: "Llama 3.1",
+        description: "Solid debugging capabilities"
+      },
+      {
+        id: "codellama",
+        name: "Code Llama",
+        description: "Specialized for code analysis"
       }
     ]
   }
@@ -237,7 +289,7 @@ export function SettingsDialog({ open: externalOpen, onOpenChange }: SettingsDia
   // Handle API provider change
   const handleProviderChange = (provider: APIProvider) => {
     setApiProvider(provider);
-    
+
     // Reset models to defaults when changing provider
     if (provider === "openai") {
       setExtractionModel("gpt-4o");
@@ -251,6 +303,10 @@ export function SettingsDialog({ open: externalOpen, onOpenChange }: SettingsDia
       setExtractionModel("claude-3-7-sonnet-20250219");
       setSolutionModel("claude-3-7-sonnet-20250219");
       setDebuggingModel("claude-3-7-sonnet-20250219");
+    } else if (provider === "ollama") {
+      setExtractionModel("llama3.2");
+      setSolutionModel("llama3.2");
+      setDebuggingModel("llama3.2");
     }
   };
 
@@ -386,13 +442,34 @@ export function SettingsDialog({ open: externalOpen, onOpenChange }: SettingsDia
                   </div>
                 </div>
               </div>
+              <div
+                className={`flex-1 p-2 rounded-lg cursor-pointer transition-colors ${
+                  apiProvider === "ollama"
+                    ? "bg-white/10 border border-white/20"
+                    : "bg-black/30 border border-white/5 hover:bg-white/5"
+                }`}
+                onClick={() => handleProviderChange("ollama")}
+              >
+                <div className="flex items-center gap-2">
+                  <div
+                    className={`w-3 h-3 rounded-full ${
+                      apiProvider === "ollama" ? "bg-white" : "bg-white/20"
+                    }`}
+                  />
+                  <div className="flex flex-col">
+                    <p className="font-medium text-white text-sm">Ollama</p>
+                    <p className="text-xs text-white/60">Local Llama models</p>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-          
+
+          {apiProvider !== "ollama" && (
           <div className="space-y-2">
             <label className="text-sm font-medium text-white" htmlFor="apiKey">
-            {apiProvider === "openai" ? "OpenAI API Key" : 
-             apiProvider === "gemini" ? "Gemini API Key" : 
+            {apiProvider === "openai" ? "OpenAI API Key" :
+             apiProvider === "gemini" ? "Gemini API Key" :
              "Anthropic API Key"}
             </label>
             <Input
@@ -456,7 +533,28 @@ export function SettingsDialog({ open: externalOpen, onOpenChange }: SettingsDia
               )}
             </div>
           </div>
-          
+          )}
+
+          {apiProvider === "ollama" && (
+          <div className="space-y-2">
+            <div className="mt-2 p-3 rounded-md bg-blue-500/10 border border-blue-500/30">
+              <p className="text-sm font-medium text-blue-200 mb-2">Using Ollama (Local)</p>
+              <p className="text-xs text-white/80 mb-2">Ollama runs locally on your machine - no API key required!</p>
+              <p className="text-xs text-white/60 mb-1">1. Make sure Ollama is installed and running on port 11434</p>
+              <p className="text-xs text-white/60 mb-1">2. Pull the llama3.2 model: <code className="bg-black/30 px-1 py-0.5 rounded">ollama pull llama3.2</code></p>
+              <p className="text-xs text-white/60">3. The app will connect to http://localhost:11434</p>
+              <p className="text-xs text-blue-300 mt-2">
+                <button
+                  onClick={() => openExternalLink('https://ollama.com/download')}
+                  className="hover:underline cursor-pointer"
+                >
+                  Download Ollama →
+                </button>
+              </p>
+            </div>
+          </div>
+          )}
+
           <div className="space-y-2 mt-4">
             <label className="text-sm font-medium text-white mb-2 block">Keyboard Shortcuts</label>
             <div className="bg-black/30 border border-white/10 rounded-lg p-3">
@@ -508,9 +606,10 @@ export function SettingsDialog({ open: externalOpen, onOpenChange }: SettingsDia
             
             {modelCategories.map((category) => {
               // Get the appropriate model list based on selected provider
-              const models = 
-                apiProvider === "openai" ? category.openaiModels : 
+              const models =
+                apiProvider === "openai" ? category.openaiModels :
                 apiProvider === "gemini" ? category.geminiModels :
+                apiProvider === "ollama" ? category.ollamaModels :
                 category.anthropicModels;
               
               return (

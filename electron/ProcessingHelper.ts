@@ -49,6 +49,7 @@ export class ProcessingHelper {
   private openaiClient: OpenAI | null = null
   private geminiApiKey: string | null = null
   private anthropicClient: Anthropic | null = null
+  private ollamaBaseUrl: string = 'http://localhost:11434'
 
   // AbortControllers for API requests
   private currentProcessingAbortController: AbortController | null = null
@@ -120,6 +121,12 @@ export class ProcessingHelper {
           this.anthropicClient = null;
           console.warn("No API key available, Anthropic client not initialized");
         }
+      } else if (config.apiProvider === "ollama") {
+        // Ollama doesn't need API key, runs locally
+        this.openaiClient = null;
+        this.geminiApiKey = null;
+        this.anthropicClient = null;
+        console.log("Ollama configured (local server at " + this.ollamaBaseUrl + ")");
       }
     } catch (error) {
       console.error("Failed to initialize AI client:", error);
@@ -634,8 +641,53 @@ export class ProcessingHelper {
             error: "Failed to process with Anthropic API. Please check your API key or try again later."
           };
         }
+      } else if (config.apiProvider === "ollama") {
+        try {
+          // Ollama API call for problem extraction
+          const prompt = `You are a coding challenge interpreter. Analyze the screenshots of the coding problem and extract all relevant information. Return the information in JSON format with these fields: problem_statement, constraints, example_input, example_output. Just return the structured JSON without any other text. Preferred coding language we gonna use for this problem is ${language}.`;
+
+          const response = await axios.default.post(
+            `${this.ollamaBaseUrl}/api/generate`,
+            {
+              model: config.extractionModel || "llama3.2",
+              prompt: prompt,
+              images: imageDataList,
+              stream: false,
+              options: {
+                temperature: 0.2,
+                num_predict: 4000
+              }
+            },
+            {
+              signal,
+              timeout: 120000  // 2 minute timeout for Ollama
+            }
+          );
+
+          if (!response.data || !response.data.response) {
+            throw new Error("Empty response from Ollama API");
+          }
+
+          const responseText = response.data.response;
+          const jsonText = responseText.replace(/```json|```/g, '').trim();
+          problemInfo = JSON.parse(jsonText);
+        } catch (error: any) {
+          console.error("Error using Ollama API:", error);
+
+          if (error.code === 'ECONNREFUSED') {
+            return {
+              success: false,
+              error: "Cannot connect to Ollama. Please ensure Ollama is running on localhost:11434."
+            };
+          }
+
+          return {
+            success: false,
+            error: "Failed to process with Ollama API. Please check that Ollama is running and the model is downloaded."
+          };
+        }
       }
-      
+
       // Update the user on progress
       if (mainWindow) {
         mainWindow.webContents.send("processing-status", {
@@ -886,8 +938,48 @@ Your solution should be efficient, well-commented, and handle edge cases.
             error: "Failed to generate solution with Anthropic API. Please check your API key or try again later."
           };
         }
+      } else if (config.apiProvider === "ollama") {
+        // Ollama processing
+        try {
+          const response = await axios.default.post(
+            `${this.ollamaBaseUrl}/api/generate`,
+            {
+              model: config.solutionModel || "llama3.2",
+              prompt: `You are an expert coding interview assistant. Provide a clear, optimal solution with detailed explanations for this problem:\n\n${promptText}`,
+              stream: false,
+              options: {
+                temperature: 0.2,
+                num_predict: 4000
+              }
+            },
+            {
+              signal,
+              timeout: 120000
+            }
+          );
+
+          if (!response.data || !response.data.response) {
+            throw new Error("Empty response from Ollama API");
+          }
+
+          responseContent = response.data.response;
+        } catch (error: any) {
+          console.error("Error using Ollama API for solution:", error);
+
+          if (error.code === 'ECONNREFUSED') {
+            return {
+              success: false,
+              error: "Cannot connect to Ollama. Please ensure Ollama is running on localhost:11434."
+            };
+          }
+
+          return {
+            success: false,
+            error: "Failed to generate solution with Ollama API. Please check that Ollama is running."
+          };
+        }
       }
-      
+
       // Extract parts from the response
       const codeMatch = responseContent.match(/```(?:\w+)?\s*([\s\S]*?)```/);
       const code = codeMatch ? codeMatch[1].trim() : responseContent;
@@ -1242,6 +1334,77 @@ If you include code examples, use proper markdown code blocks with language spec
           return {
             success: false,
             error: "Failed to process debug request with Anthropic API. Please check your API key or try again later."
+          };
+        }
+      } else if (config.apiProvider === "ollama") {
+        try {
+          const debugPrompt = `
+You are a coding interview assistant helping debug and improve solutions. Analyze these screenshots which include either error messages, incorrect outputs, or test cases, and provide detailed debugging help.
+
+I'm solving this coding problem: "${problemInfo.problem_statement}" in ${language}. I need help with debugging or improving my solution.
+
+YOUR RESPONSE MUST FOLLOW THIS EXACT STRUCTURE WITH THESE SECTION HEADERS:
+### Issues Identified
+- List each issue as a bullet point with clear explanation
+
+### Specific Improvements and Corrections
+- List specific code changes needed as bullet points
+
+### Optimizations
+- List any performance optimizations if applicable
+
+### Explanation of Changes Needed
+Here provide a clear explanation of why the changes are needed
+
+### Key Points
+- Summary bullet points of the most important takeaways
+
+If you include code examples, use proper markdown code blocks with language specification.
+`;
+
+          if (mainWindow) {
+            mainWindow.webContents.send("processing-status", {
+              message: "Analyzing code and generating debug feedback with Ollama...",
+              progress: 60
+            });
+          }
+
+          const response = await axios.default.post(
+            `${this.ollamaBaseUrl}/api/generate`,
+            {
+              model: config.debuggingModel || "llama3.2",
+              prompt: debugPrompt,
+              images: imageDataList,
+              stream: false,
+              options: {
+                temperature: 0.2,
+                num_predict: 4000
+              }
+            },
+            {
+              signal,
+              timeout: 120000
+            }
+          );
+
+          if (!response.data || !response.data.response) {
+            throw new Error("Empty response from Ollama API");
+          }
+
+          debugContent = response.data.response;
+        } catch (error: any) {
+          console.error("Error using Ollama API for debugging:", error);
+
+          if (error.code === 'ECONNREFUSED') {
+            return {
+              success: false,
+              error: "Cannot connect to Ollama. Please ensure Ollama is running on localhost:11434."
+            };
+          }
+
+          return {
+            success: false,
+            error: "Failed to process debug request with Ollama API. Please check that Ollama is running."
           };
         }
       }
