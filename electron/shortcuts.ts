@@ -75,6 +75,9 @@ export class ShortcutsHelper {
       // Notify renderer process to switch view to 'queue'
       const mainWindow = this.deps.getMainWindow()
       if (mainWindow && !mainWindow.isDestroyed()) {
+        // Log current window state for debugging
+        console.log(`Window state after refresh - Visible: ${this.deps.isVisible()}, Opacity: ${mainWindow.getOpacity()}`)
+
         mainWindow.webContents.send("reset-view")
         mainWindow.webContents.send("reset")
       }
